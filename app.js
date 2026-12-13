@@ -193,6 +193,7 @@
     running: false,
     done: false,
     interval: 0,
+    finish: 0,
   };
 
   function startSession(settings) {
@@ -222,18 +223,27 @@
     if (timer.done) return;
     timer.endAt = Date.now() + timer.remainingMs;
     timer.running = true;
-    clearInterval(timer.interval);
+    stopClock();
     timer.interval = setInterval(tick, 200);
+    // A one-shot timer set from a user action ends the phase on time: background
+    // tabs throttle the repeating interval hard (Chrome: once a minute after
+    // 5 min hidden), which would make the chime late.
+    timer.finish = setTimeout(tick, timer.remainingMs + 50);
     requestWakeLock();
     Falling.setPaused(false);
     render();
+  }
+
+  function stopClock() {
+    clearInterval(timer.interval);
+    clearTimeout(timer.finish);
   }
 
   function pause() {
     if (!timer.running) return;
     timer.remainingMs = Math.max(0, timer.endAt - Date.now());
     timer.running = false;
-    clearInterval(timer.interval);
+    stopClock();
     releaseWakeLock();
     Falling.setPaused(true);
     render();
@@ -262,7 +272,7 @@
   function complete() {
     timer.running = false;
     timer.done = true;
-    clearInterval(timer.interval);
+    stopClock();
     releaseWakeLock();
     chime();
     render();
@@ -285,7 +295,7 @@
   function endSession() {
     timer.running = false;
     timer.done = false;
-    clearInterval(timer.interval);
+    stopClock();
     releaseWakeLock();
     Falling.setPaused(false);
     exitFullscreen();
@@ -726,13 +736,15 @@
   $('#back-btn').addEventListener('click', endSession);
   fsBtn.addEventListener('click', toggleFullscreen);
   nextBtn.addEventListener('click', next);
+  // a mouse click must not leave focus on a control: Space would press it, and the dock would never hide
+  $('.dock').addEventListener('mousedown', (e) => e.preventDefault());
 
   ['mousemove', 'mousedown', 'touchstart'].forEach((type) => {
     timerView.addEventListener(type, wakeControls, { passive: true });
   });
 
   document.addEventListener('keydown', (e) => {
-    if (timerView.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (timerView.hidden || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     const onButton = e.target instanceof HTMLButtonElement;
     wakeControls();
 
